@@ -1,8 +1,9 @@
+// controllers/transactionController.js
 const pool = require("../config/db");
 
-const Transaction = {
+const Transactions = {
   // ✅ Lấy tất cả giao dịch
-  getAll: async (req, res) => {
+  getTransactions: async (req, res) => {
     try {
       const [rows] = await pool.query(`
         SELECT 
@@ -11,7 +12,6 @@ const Transaction = {
           transfer_method, transaction_type, description, 
           status, balance_after, reference_code, created_at, updated_at
         FROM transactions
-        
       `);
       return res.status(200).json(rows);
     } catch (error) {
@@ -21,7 +21,7 @@ const Transaction = {
   },
 
   // ✅ Lấy giao dịch theo ID
-  getById: async (req, res) => {
+  getTransactionById: async (req, res) => {
     try {
       const id = req.params.id;
       const [rows] = await pool.query(
@@ -38,8 +38,8 @@ const Transaction = {
     }
   },
 
-  // ✅ Thêm giao dịch mới
-  create: async (req, res) => {
+  // ✅ Thêm giao dịch mới (dùng cho chuyển tiền)
+  postTransaction: async (req, res) => {
     try {
       const {
         user_id,
@@ -92,6 +92,7 @@ const Transaction = {
       );
 
       return res.status(201).json({
+        success: true,
         message: "Transaction created successfully",
         transaction_id: result.insertId,
       });
@@ -102,7 +103,7 @@ const Transaction = {
   },
 
   // ✅ Cập nhật giao dịch
-  update: async (req, res) => {
+  updateTransaction: async (req, res) => {
     try {
       const id = req.params.id;
       const {
@@ -130,7 +131,7 @@ const Transaction = {
   },
 
   // ✅ Xóa giao dịch
-  delete: async (req, res) => {
+  deleteTransaction: async (req, res) => {
     try {
       const id = req.params.id;
       const [result] = await pool.query(
@@ -148,4 +149,4 @@ const Transaction = {
   },
 };
 
-module.exports = Transaction;
+module.exports = Transactions;
