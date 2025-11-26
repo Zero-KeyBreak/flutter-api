@@ -1,11 +1,18 @@
+// routes/transactionRoutes.js
 const express = require("express");
 const router = express.Router();
-const Transactions = require("../controllers/transactionController");
+const controller = require("../controllers/transactionController");
 
-router.get("/transactions", Transactions.getTransactions);
-router.get("/transactions/:id", Transactions.getTransactionById);
-router.post("/transactions", Transactions.postTransaction);
-router.put("/transactions/:id", Transactions.updateTransaction);
-router.delete("/transactions/:id", Transactions.deleteTransaction);
+// Tất cả giao dịch
+router.get("/transactions", controller.getTransactions);
+
+// Lịch sử giao dịch theo user
+router.get("/history/:userId", controller.getHistoryByUser);
+
+// Lấy theo ID
+router.get("/transactions/:id", controller.getTransactionById);
+
+// Tạo giao dịch
+router.post("/transactions", controller.postTransaction);
 
 module.exports = router;

@@ -1,41 +1,17 @@
+// controllers/userController.js
 const User = require("../models/userModel");
 
-exports.getUsers = async (req, res) => {
-  try {
-    await User.getUser(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
+exports.getUsers = (req, res) => User.getUser(req, res);
 
-exports.getUsersById = async (req, res) => {
-  try {
-    await User.getById(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
+exports.getUsersById = (req, res) => User.getById(req, res);
 
-exports.postUsers = async (req, res) => {
-  try {
-    await User.postUser(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
+exports.postUsers = (req, res) => User.postUser(req, res);
 
-exports.updateUsers = async (req, res) => {
-  try {
-    await User.updateUser(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
+exports.updateUsers = (req, res) => User.updateUser(req, res);
 
-exports.deleteUsers = async (req, res) => {
-  try {
-    await User.deleteUser(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
+exports.deleteUsers = (req, res) => User.deleteUser(req, res);
+
+exports.searchUser = (req, res) => User.searchUser(req, res);
+
+// ⭐ THÊM:
+exports.updatePassword = (req, res) => User.updatePassword(req, res);

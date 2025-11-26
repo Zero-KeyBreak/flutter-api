@@ -1,41 +1,25 @@
+// controllers/dataTopupController.js
 const DataTopup = require("../models/dataTopupModel");
 
-exports.getAllDataTopups = async (req, res) => {
-  try {
-    await DataTopup.getAll(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
-
-exports.getDataTopupById = async (req, res) => {
-  try {
-    await DataTopup.getById(req, res);
-  } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
-
+// Tạo nạp data (trừ tiền + tạo transaction + lưu data_topups)
 exports.createDataTopup = async (req, res) => {
   try {
-    await DataTopup.create(req, res);
+    const result = await DataTopup.create(req.body);
+    return res.status(201).json(result);
   } catch (error) {
-    return res.status(500).json({ message: error.message });
+    console.error("createDataTopup error:", error);
+    return res.status(400).json({ message: error.message });
   }
 };
 
-exports.updateDataTopup = async (req, res) => {
+// Lịch sử nạp data theo user
+exports.getDataTopupHistory = async (req, res) => {
   try {
-    await DataTopup.update(req, res);
+    const userId = req.params.userId;
+    const rows = await DataTopup.history(userId);
+    return res.status(200).json({ success: true, history: rows });
   } catch (error) {
-    return res.status(500).json({ message: error.message });
-  }
-};
-
-exports.deleteDataTopup = async (req, res) => {
-  try {
-    await DataTopup.delete(req, res);
-  } catch (error) {
+    console.error("getDataTopupHistory error:", error);
     return res.status(500).json({ message: error.message });
   }
 };

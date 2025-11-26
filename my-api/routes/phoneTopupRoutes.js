@@ -1,9 +1,8 @@
+// routes/phoneTopupRoutes.js
 const express = require("express");
 const router = express.Router();
 const PhoneTopup = require("../controllers/phoneTopupController");
 
-
-// Bảo vệ bằng JWT
 router.get("/phonetopup", PhoneTopup.getAllTopups);
 router.get("/phonetopup/:id", PhoneTopup.getTopupById);
 router.post("/phonetopup", PhoneTopup.createTopup);

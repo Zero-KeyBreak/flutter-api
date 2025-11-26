@@ -1,152 +1,250 @@
-// controllers/transactionController.js
+// models/transactionModel.js
 const pool = require("../config/db");
 
-const Transactions = {
-  // ✅ Lấy tất cả giao dịch
-  getTransactions: async (req, res) => {
-    try {
-      const [rows] = await pool.query(`
-        SELECT 
-          transaction_id, user_id, from_account, to_account, 
-          to_phone, to_card_number, bank_code, amount, 
-          transfer_method, transaction_type, description, 
-          status, balance_after, reference_code, created_at, updated_at
-        FROM transactions
-      `);
-      return res.status(200).json(rows);
-    } catch (error) {
-      console.error("Error fetching transactions:", error);
-      return res.status(500).json({ message: error.message });
-    }
+const Transaction = {
+  // ================================
+  // Lấy tất cả giao dịch
+  // ================================
+  getAll: async () => {
+    const [rows] = await pool.query(
+      "SELECT * FROM transactions ORDER BY created_at DESC"
+    );
+    return rows;
   },
 
-  // ✅ Lấy giao dịch theo ID
-  getTransactionById: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const [rows] = await pool.query(
-        "SELECT * FROM transactions WHERE transaction_id = ?",
-        [id]
-      );
-      if (rows.length === 0) {
-        return res.status(404).json({ message: "Transaction not found" });
-      }
-      return res.status(200).json(rows[0]);
-    } catch (error) {
-      console.error("Error fetching transaction:", error);
-      return res.status(500).json({ message: error.message });
-    }
+  // ================================
+  // LỊCH SỬ GIAO DỊCH THEO USER ID
+  // (trả về amount ĐÃ CÓ DẤU cho Flutter)
+  // ================================
+  historyByUser: async (userId) => {
+    const [rows] = await pool.query(
+      `
+      SELECT 
+        transaction_id AS id,
+        created_at AS date,
+        description,
+
+        CASE 
+          WHEN transaction_type IN ('WITHDRAW', 'PAYMENT', 'TRANSFER') 
+            THEN -amount
+          ELSE amount
+        END AS amount,
+
+        balance_after AS balance,
+
+        CASE 
+          WHEN transaction_type IN ('WITHDRAW', 'PAYMENT', 'TRANSFER') 
+            THEN 'out'
+          ELSE 'in'
+        END AS type
+
+      FROM transactions
+      WHERE user_id = ?
+      ORDER BY created_at DESC
+      `,
+      [userId]
+    );
+
+    return rows;
   },
 
-  // ✅ Thêm giao dịch mới (dùng cho chuyển tiền)
-  postTransaction: async (req, res) => {
+  // ================================
+  // GET BY ID
+  // ================================
+  getById: async (id) => {
+    const [rows] = await pool.query(
+      "SELECT * FROM transactions WHERE transaction_id = ?",
+      [id]
+    );
+    if (rows.length === 0) throw new Error("Transaction not found");
+    return rows[0];
+  },
+
+  // ================================
+  // TẠO GIAO DỊCH (TRỪ / CỘNG)
+  // ================================
+  create: async (body) => {
+    const conn = await pool.getConnection();
+
     try {
       const {
         user_id,
         from_account,
-        available_balance_before,
-        transfer_method,
         to_account,
         to_phone,
         to_card_number,
         bank_code,
         amount,
-        transaction_type,
+        transfer_method,
+        transaction_type, // thường là 'TRANSFER'
         description,
-        status,
-        balance_after,
-        reference_code,
-        qr_id,
-        wallet_id,
-      } = req.body;
+      } = body;
 
-      if (!user_id || !from_account || !amount || !transaction_type || !transfer_method) {
-        return res.status(400).json({ message: "Missing required fields" });
+      // --------- Validate cơ bản ----------
+      if (!user_id || !from_account || amount == null) {
+        throw new Error("Missing required fields");
       }
 
-      const [result] = await pool.query(
-        `INSERT INTO transactions (
-          user_id, from_account, available_balance_before, transfer_method, 
-          to_account, to_phone, to_card_number, bank_code, amount, 
-          transaction_type, description, status, balance_after, reference_code, 
-          qr_id, wallet_id
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
+      const numericAmount = Number(
+        typeof amount === "string" ? amount.replace(/,/g, "") : amount
+      );
+      if (isNaN(numericAmount) || numericAmount <= 0) {
+        throw new Error("Invalid amount (must > 0)");
+      }
+
+      await conn.beginTransaction();
+
+      // 1. Lấy người gửi
+      const [senderRows] = await conn.query(
+        "SELECT * FROM users WHERE user_id = ? AND stk = ?",
+        [user_id, from_account]
+      );
+      if (senderRows.length === 0) throw new Error("Sender not found");
+
+      const sender = senderRows[0];
+      const beforeSender = Number(sender.balance || 0);
+
+      if (beforeSender < numericAmount) {
+        throw new Error("Insufficient balance");
+      }
+
+      // 2. Tìm người nhận (nếu có trong hệ thống)
+      let receiver = null;
+
+      if (to_account) {
+        const [rx] = await conn.query("SELECT * FROM users WHERE stk = ?", [
+          to_account,
+        ]);
+        if (rx.length > 0) receiver = rx[0];
+      }
+
+      if (!receiver && to_phone) {
+        const [rx] = await conn.query("SELECT * FROM users WHERE phone = ?", [
+          to_phone,
+        ]);
+        if (rx.length > 0) receiver = rx[0];
+      }
+
+      // ====== XỬ LÝ NGƯỜI GỬI (TRỪ TIỀN) ======
+      const afterSender = beforeSender - numericAmount;
+
+      // 3. Cập nhật số dư người gửi
+      await conn.query(
+        "UPDATE users SET balance = ? WHERE user_id = ?",
+        [afterSender, sender.user_id]
+      );
+
+      // 4. LƯU GIAO DỊCH CHO NGƯỜI GỬI
+      const [senderResult] = await conn.query(
+        `
+        INSERT INTO transactions (
           user_id,
           from_account,
-          available_balance_before || null,
+          available_balance_before,
           transfer_method,
-          to_account || null,
-          to_phone || null,
-          to_card_number || null,
-          bank_code || null,
+          to_account,
+          to_phone,
+          to_card_number,
+          bank_code,
           amount,
           transaction_type,
-          description || null,
-          status || "PENDING",
-          balance_after || null,
-          reference_code || null,
-          qr_id || null,
-          wallet_id || null,
+          description,
+          status,
+          balance_after,
+          reference_code,
+          qr_id,
+          wallet_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        [
+          sender.user_id,
+          from_account,
+          beforeSender,
+          transfer_method || "INTERNAL",
+          receiver ? receiver.stk : to_account,
+          to_phone,
+          to_card_number,
+          bank_code || null,
+          numericAmount,                  // ✅ lưu dương trong DB
+          transaction_type || "TRANSFER", // thường là TRANSFER
+          description || "",
+          "SUCCESS",
+          afterSender,
+          null,
+          null,
+          null,
         ]
       );
 
-      return res.status(201).json({
+      // ====== XỬ LÝ NGƯỜI NHẬN (CỘNG TIỀN) ======
+      if (receiver) {
+        const beforeReceiver = Number(receiver.balance || 0);
+        const afterReceiver = beforeReceiver + numericAmount;
+
+        // 5. Cập nhật số dư người nhận
+        await conn.query(
+          "UPDATE users SET balance = ? WHERE user_id = ?",
+          [afterReceiver, receiver.user_id]
+        );
+
+        // 6. Lưu giao dịch CHO NGƯỜI NHẬN
+        //    transaction_type = 'DEPOSIT' ⇒ historyByUser sẽ trả amount DƯƠNG
+        await conn.query(
+          `
+          INSERT INTO transactions (
+            user_id,
+            from_account,
+            available_balance_before,
+            transfer_method,
+            to_account,
+            to_phone,
+            to_card_number,
+            bank_code,
+            amount,
+            transaction_type,
+            description,
+            status,
+            balance_after,
+            reference_code,
+            qr_id,
+            wallet_id
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `,
+          [
+            receiver.user_id,
+            sender.stk,                 // từ tài khoản người gửi
+            beforeReceiver,
+            transfer_method || "INTERNAL",
+            receiver.stk,
+            receiver.phone,
+            null,
+            bank_code || null,
+            numericAmount,              // vẫn dương
+            "DEPOSIT",                  // 🔥 quan trọng
+            description || "Nhận tiền chuyển khoản",
+            "SUCCESS",
+            afterReceiver,
+            null,
+            null,
+            null,
+          ]
+        );
+      }
+
+      await conn.commit();
+
+      return {
         success: true,
-        message: "Transaction created successfully",
-        transaction_id: result.insertId,
-      });
+        transaction_id: senderResult.insertId,
+        balance_after: afterSender,
+      };
     } catch (error) {
-      console.error("Error creating transaction:", error);
-      return res.status(500).json({ message: error.message });
-    }
-  },
-
-  // ✅ Cập nhật giao dịch
-  updateTransaction: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const {
-        status,
-        description,
-        balance_after,
-      } = req.body;
-
-      const [result] = await pool.query(
-        `UPDATE transactions 
-         SET status = ?, description = ?, balance_after = ? 
-         WHERE transaction_id = ?`,
-        [status, description, balance_after, id]
-      );
-
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ message: "Transaction not found" });
-      }
-
-      return res.status(200).json({ message: "Transaction updated successfully" });
-    } catch (error) {
-      console.error("Error updating transaction:", error);
-      return res.status(500).json({ message: error.message });
-    }
-  },
-
-  // ✅ Xóa giao dịch
-  deleteTransaction: async (req, res) => {
-    try {
-      const id = req.params.id;
-      const [result] = await pool.query(
-        "DELETE FROM transactions WHERE transaction_id = ?",
-        [id]
-      );
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ message: "Transaction not found" });
-      }
-      return res.status(200).json({ message: "Transaction deleted successfully" });
-    } catch (error) {
-      console.error("Error deleting transaction:", error);
-      return res.status(500).json({ message: error.message });
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
     }
   },
 };
 
-module.exports = Transactions;
+module.exports = Transaction;
